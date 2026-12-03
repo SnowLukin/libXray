@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/xtls/libxray/logmask"
 	applog "github.com/xtls/xray-core/app/log"
 	commonlog "github.com/xtls/xray-core/common/log"
 )
@@ -75,7 +76,7 @@ func TestHandlerBoundsQueueReportsDropsAndDrainsBeforeClose(t *testing.T) {
 	cfg := testConfig(t)
 	cfg.Policy.MaxPendingBytes = 512
 	sink := &blockedSink{entered: make(chan struct{}, 1), release: make(chan struct{})}
-	h := newHandler(cfg, sink)
+	h := newHandler(cfg, sink, logmask.New(nil))
 	h.Handle(&commonlog.GeneralMessage{Severity: commonlog.Severity_Info, Content: "first"})
 	<-sink.entered
 	for i := 0; i < 30; i++ {
@@ -144,6 +145,49 @@ func TestConfiguredFactoryPersistsAcrossXraySessions(t *testing.T) {
 	}
 	if state := manager.State(); state == nil || state.Status != "closed" {
 		t.Fatalf("unexpected live state: %#v", state)
+	}
+}
+
+func TestHistoryGetsMaskedTextWithOurAddressesVisible(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.Policy = DefaultPolicy()
+	cfg.MaskKey = "AQID"
+	cfg.APIOrigins = []string{"https://api.example.com"}
+	manager := &Manager{}
+	if err := manager.Configure(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	manager.RememberServers(`{"outbounds":[{"settings":{"vnext":[{"address":"nl1.example.net"}]}}],` +
+		`"dns":{"hosts":{"nl1.example.net":"198.51.100.7"}}}`)
+	h, err := manager.create(applog.LogType_File, applog.HandlerCreatorOptions{Path: filepath.Join(cfg.Directory, "xray-core.log")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Handle(&commonlog.GeneralMessage{Severity: commonlog.Severity_Info, Content: "sniffed domain: www.youtube.com, " +
+		"dialing TCP to tcp:198.51.100.7:443, request to api.example.com:443, password: secret"})
+	_ = h.(closableHandler).Close()
+	records, _ := readRecords(t, cfg.Directory)
+	if len(records) != 1 {
+		t.Fatalf("records: %#v", records)
+	}
+	message, _ := records[0]["message"].(string)
+	for _, raw := range []string{"youtube", "secret"} {
+		if strings.Contains(message, raw) {
+			t.Fatalf("raw %q reached the history: %q", raw, message)
+		}
+	}
+	for _, visible := range []string{"tcp:198.51.100.7:443", "api.example.com:443", "password: ***", "domain: host-"} {
+		if !strings.Contains(message, visible) {
+			t.Fatalf("%q is missing in %q", visible, message)
+		}
+	}
+}
+
+func TestInvalidMaskKeyIsRejected(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.MaskKey = "not base64!"
+	if err := (&Manager{}).Configure(&cfg); err == nil {
+		t.Fatal("invalid key accepted")
 	}
 }
 
@@ -255,7 +299,7 @@ func TestMarkerTeeKeepsDNSConsoleOutputAfterHistoryRevoke(t *testing.T) {
 		t.Fatal("core close did not close its console logger")
 	}
 	records, _ := readRecords(t, cfg.Directory)
-	if len(records) != 1 || records[0]["message"] != dns.String() {
+	if len(records) != 1 || records[0]["message"] != logmask.New(nil).Apply(dns.String()) {
 		t.Fatalf("history did not stop at revoke: %#v", records)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
