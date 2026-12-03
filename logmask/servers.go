@@ -13,6 +13,9 @@ var (
 	objectStart = regexp.MustCompile(`\{\s*"`)
 )
 
+// Xray unwraps a domain alias in `dns.hosts` this many times.
+const maxHostsDepth = 5
+
 // Outbounds without a server: their `address` is a DNS server or a redirect.
 var serverlessProtocols = map[string]bool{"dns": true, "freedom": true, "blackhole": true}
 
@@ -53,28 +56,56 @@ func xrayAddresses(object any) map[string]bool {
 		collect(outbound, addresses)
 	}
 	dns, _ := config["dns"].(map[string]any)
-	hosts, _ := dns["hosts"].(map[string]any)
-	for host, value := range hosts {
-		if !addresses[strings.ToLower(host)] {
-			continue
+	hosts := map[string]any{}
+	if raw, ok := dns["hosts"].(map[string]any); ok {
+		for host, value := range raw {
+			hosts[strings.ToLower(host)] = value
 		}
-		switch value := value.(type) {
-		case string:
-			addresses[strings.ToLower(value)] = true
-		case []any:
-			// Xray takes a single item as is, an alias included; from several
-			// items it takes only the IPs.
-			for _, item := range value {
-				address, _ := item.(string)
-				if len(value) == 1 || net.ParseIP(address) != nil {
-					addresses[strings.ToLower(address)] = true
-				}
-			}
-		}
+	}
+	// A snapshot: resolving adds aliases to the same set.
+	outboundHosts := make([]string, 0, len(addresses))
+	for address := range addresses {
+		outboundHosts = append(outboundHosts, address)
+	}
+	for _, address := range outboundHosts {
+		resolveHosts(address, hosts, maxHostsDepth, addresses)
 	}
 	delete(addresses, "")
 
 	return addresses
+}
+
+// resolveHosts adds what Xray connects to for domain by `dns.hosts`: a single
+// domain or the first domain of a list is an alias Xray unwraps further, a
+// list without domains gives all its IPs. `#N` is a DNS error code.
+func resolveHosts(domain string, hosts map[string]any, depth int, addresses map[string]bool) {
+	var targets []string
+	switch value := hosts[domain].(type) {
+	case string:
+		targets = []string{value}
+	case []any:
+		for _, item := range value {
+			if address, ok := item.(string); ok {
+				targets = append(targets, address)
+			}
+		}
+	}
+	for _, target := range targets {
+		if net.ParseIP(target) == nil {
+			if strings.HasPrefix(target, "#") {
+				return
+			}
+			alias := strings.ToLower(target)
+			addresses[alias] = true
+			if depth > 0 {
+				resolveHosts(alias, hosts, depth-1, addresses)
+			}
+			return
+		}
+	}
+	for _, target := range targets {
+		addresses[strings.ToLower(target)] = true
+	}
 }
 
 // jsonObjects returns top-level JSON objects inside text: from `{` to the

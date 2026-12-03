@@ -10,7 +10,8 @@ import (
 
 // The fixture is copied from BlancVPN `docs/fixtures/log-mask-v1.json`, where
 // the app-side mask runs it too. Cases run in order on one mask: servers of an
-// earlier config stay visible in later lines.
+// earlier config stay visible in later lines. The app mask learns servers from
+// any text it masks, so here every input is remembered first.
 func TestSharedFixture(t *testing.T) {
 	raw, err := os.ReadFile("testdata/log-mask-v1.json")
 	if err != nil {
@@ -35,6 +36,7 @@ func TestSharedFixture(t *testing.T) {
 	mask := New(key)
 	mask.SetAPIOrigins(fixture.APIOrigins)
 	for _, testCase := range fixture.Cases {
+		mask.RememberServers(testCase.Input)
 		if got := mask.Apply(testCase.Input); got != testCase.Output {
 			t.Errorf("%s:\n got: %q\nwant: %q", testCase.Name, got, testCase.Output)
 		}
@@ -80,5 +82,22 @@ func TestDeviceAndTunnelAddressesStay(t *testing.T) {
 		"169.254.1.1 route 0.0.0.0/0 ::/0 dns [::1]:53 fe80::1 fd00::5"
 	if got := New(nil).Apply(line); got != line {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestKeyChangeKeepsServers(t *testing.T) {
+	mask := New(nil)
+	mask.RememberServers(`{"outbounds":[{"settings":{"vnext":[{"address":"203.0.113.5"}]}}]}`)
+	mask.SetKey([]byte{1})
+	if got := mask.Apply("dial 203.0.113.5:443"); got != "dial 203.0.113.5:443" {
+		t.Fatalf("server lost after key change: %q", got)
+	}
+}
+
+func TestApplyDoesNotLearnServersFromLogLines(t *testing.T) {
+	mask := New(nil)
+	mask.Apply(`bad request {"outbounds":[{"settings":{"vnext":[{"address":"198.51.100.9"}]}}]}`)
+	if got := mask.Apply("dial 198.51.100.9:443"); got != "dial ip:443" {
+		t.Fatalf("a log line taught the mask a server: %q", got)
 	}
 }

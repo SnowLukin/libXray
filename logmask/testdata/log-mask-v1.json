@@ -78,6 +78,21 @@
       "output": "[Info] transport/internet/tcp: dialing TCP to tcp:198.51.100.7:443"
     },
     {
+      "name": "конфиг с алиасами в dns.hosts",
+      "input": "{\"dns\": {\"hosts\": {\"de1.example.net\": [\"198.51.100.20\", \"edge.example.net\"], \"edge.example.net\": \"203.0.113.30\"}}, \"outbounds\": [{\"settings\": {\"vnext\": [{\"address\": \"de1.example.net\", \"port\": 443}]}}]}",
+      "output": "{\"dns\": {\"hosts\": {\"de1.example.net\": [\"ip-bce286f7\", \"edge.example.net\"], \"edge.example.net\": \"203.0.113.30\"}}, \"outbounds\": [{\"settings\": {\"vnext\": [{\"address\": \"de1.example.net\", \"port\": 443}]}}]}"
+    },
+    {
+      "name": "алиас и его IP видны, отброшенный IP скрыт",
+      "input": "[Info] dialing tcp:edge.example.net:443 via 203.0.113.30, not 198.51.100.20",
+      "output": "[Info] dialing tcp:edge.example.net:443 via 203.0.113.30, not ip-bce286f7"
+    },
+    {
+      "name": "домен с корневой точкой перед портом",
+      "input": "[Info] proxy/socks: TCP Connect request to tcp:site.museum.:443",
+      "output": "[Info] proxy/socks: TCP Connect request to tcp:host-1dd8db60.:443"
+    },
+    {
       "name": "токен и Bearer в учётках OpenVPN",
       "input": "{open_vpn: {config: Bearer vpn-bearer-token, token: vpn-token}}",
       "output": "{open_vpn: {config: Bearer ***, token: ***}}"

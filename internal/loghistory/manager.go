@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"path/filepath"
-	"reflect"
 	"sync"
 
 	"github.com/xtls/libxray/logmask"
@@ -21,9 +20,9 @@ type Manager struct {
 	markerPath string
 	handler    *Handler
 	failure    *State
-	// One mask outlives handlers: servers of the started config stay visible.
-	mask    *logmask.Mask
-	maskKey string
+	// One mask outlives handlers and key changes: servers of the started
+	// config stay visible.
+	mask *logmask.Mask
 }
 
 type closableHandler interface {
@@ -79,16 +78,18 @@ func (m *Manager) Configure(config *Config) error {
 	if !filepath.IsAbs(copy.Directory) || len(copy.ConnectionID) > 128 || err != nil {
 		return errors.New("invalid_log_history_config")
 	}
-	if m.mask == nil || m.maskKey != copy.MaskKey {
-		m.mask = logmask.New(key)
-		m.maskKey = copy.MaskKey
+	// The mask applies live to the running handler, so its fields do not make
+	// the history a different one.
+	if m.config == nil || !sameHistory(*m.config, copy) {
+		if m.handler != nil && !m.handler.finished() {
+			return errors.New("log_history_busy")
+		}
 	}
+	m.currentMask().SetKey(key)
 	m.mask.SetAPIOrigins(copy.APIOrigins)
-	if m.config != nil && reflect.DeepEqual(*m.config, copy) {
+	if m.config != nil && sameHistory(*m.config, copy) {
+		m.config = &copy
 		return nil
-	}
-	if m.handler != nil && !m.handler.finished() {
-		return errors.New("log_history_busy")
 	}
 	m.config = &copy
 	m.markerPath = filepath.Join(copy.Directory, "xray-core.log")
@@ -96,6 +97,10 @@ func (m *Manager) Configure(config *Config) error {
 	m.handler = nil
 	m.failure = nil
 	return nil
+}
+
+func sameHistory(a, b Config) bool {
+	return a.Directory == b.Directory && a.ConnectionID == b.ConnectionID && a.Policy == b.Policy
 }
 
 // RememberServers keeps our servers from the Xray config visible in the

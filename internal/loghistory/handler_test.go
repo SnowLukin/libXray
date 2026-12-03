@@ -183,6 +183,33 @@ func TestHistoryGetsMaskedTextWithOurAddressesVisible(t *testing.T) {
 	}
 }
 
+func TestMaskUpdatesLiveOnlyForTheSameHistory(t *testing.T) {
+	cfg := testConfig(t)
+	manager := &Manager{}
+	if err := manager.Configure(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	h, err := manager.create(applog.LogType_File, applog.HandlerCreatorOptions{Path: filepath.Join(cfg.Directory, "xray-core.log")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.(closableHandler).Close()
+	same := cfg
+	same.APIOrigins = []string{"https://api.example.com"}
+	if err := manager.Configure(&same); err != nil {
+		t.Fatalf("same history with new API domains: %v", err)
+	}
+	other := same
+	other.ConnectionID = "connection-b"
+	other.APIOrigins = []string{"https://example.org"}
+	if err := manager.Configure(&other); err == nil {
+		t.Fatal("another history replaced the active one")
+	}
+	if got := manager.mask.Apply("api.example.com:443 example.org:443"); got != "api.example.com:443 host:443" {
+		t.Fatalf("rejected configuration changed the mask: %q", got)
+	}
+}
+
 func TestInvalidMaskKeyIsRejected(t *testing.T) {
 	cfg := testConfig(t)
 	cfg.MaskKey = "not base64!"

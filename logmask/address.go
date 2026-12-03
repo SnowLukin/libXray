@@ -7,15 +7,17 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/dlclark/regexp2"
 )
 
 const (
-	maskFailed      = "<log masking failed>"
-	maxCachedLabels = 4096
+	maskFailed = "<log masking failed>"
 	// 32 bits: labels of thousands of distinct addresses practically never collide.
 	labelBytes = 4
+	// A pathological backtrack gives up instead of stalling the history writer.
+	matchTimeout = 200 * time.Millisecond
 )
 
 // Zones that look like names in code and files (`user.id`, `run.sh`) are left out.
@@ -68,7 +70,8 @@ var (
 	urlHost     = regexp2.MustCompile(`(?<=://)`+name, regexp2.None)
 	dnsContext  = `(?<=(?<![A-Za-z0-9_])(?:` + strings.Join(dnsWords, "|") + `)[:=]?\s{1,3})`
 	hostPattern = regexp2.MustCompile(strings.Join([]string{
-		`(?<![A-Za-z0-9_.-])` + name + `(?=:[0-9]{1,5}(?![0-9]))`,
+		// A root dot may stand before the port: `tcp:site.museum.:443`.
+		`(?<![A-Za-z0-9_.-])` + name + `(?=\.?:[0-9]{1,5}(?![0-9]))`,
 		dnsContext + `(?:` + label + `\.)+\p{L}[\p{L}\p{N}-]*`,
 		`(?<![A-Za-z0-9_.-])(?:` + label + `\.)+(?:` + strings.Join(zones, "|") +
 			`)(?![A-Za-z0-9_-]|\.[\p{L}\p{N}])`,
@@ -80,21 +83,14 @@ var (
 // device key. One address gets one label in every writer and across launches.
 // Without a key an address becomes a bare `host` or `ip`. The port stays.
 type addressMask struct {
-	key []byte
-
 	mu       sync.Mutex
+	key      []byte
 	apiHosts map[string]bool
 	servers  map[string]bool
-	labels   map[string]string
 }
 
 func newAddressMask(key []byte) *addressMask {
-	return &addressMask{
-		key:      key,
-		apiHosts: map[string]bool{},
-		servers:  map[string]bool{},
-		labels:   map[string]string{},
-	}
+	return &addressMask{key: key, apiHosts: map[string]bool{}, servers: map[string]bool{}}
 }
 
 func (m *addressMask) apply(text string) string {
@@ -157,24 +153,16 @@ func (m *addressMask) hostLabel(raw string) string {
 }
 
 func (m *addressMask) labelFor(kind, address string) string {
-	if m.key == nil {
+	m.mu.Lock()
+	key := m.key
+	m.mu.Unlock()
+	if key == nil {
 		return kind
 	}
-	cacheKey := kind + ":" + address
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if cached, ok := m.labels[cacheKey]; ok {
-		return cached
-	}
-	if len(m.labels) >= maxCachedLabels {
-		m.labels = map[string]string{}
-	}
-	mac := hmac.New(sha256.New, m.key)
+	mac := hmac.New(sha256.New, key)
 	mac.Write([]byte(address))
-	result := kind + "-" + hex.EncodeToString(mac.Sum(nil)[:labelBytes])
-	m.labels[cacheKey] = result
 
-	return result
+	return kind + "-" + hex.EncodeToString(mac.Sum(nil)[:labelBytes])
 }
 
 // CanonicalIP writes an IP the same way for labels and server lookup: IPv6 in

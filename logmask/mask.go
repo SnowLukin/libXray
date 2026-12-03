@@ -3,7 +3,9 @@
 // and IPs become labels, our API domains and VPN servers stay visible.
 //
 // The rules repeat the app-side mask of BlancVPN; both run the shared fixture
-// in testdata/log-mask-v1.json and must produce the same output.
+// in testdata/log-mask-v1.json and must produce the same output. Unlike the app
+// mask, Apply does not learn servers from the text: a log line is not a trusted
+// config, servers come from RememberServers with the started config.
 package logmask
 
 import "net/url"
@@ -16,11 +18,20 @@ type Mask struct {
 // New returns a mask with the device key. Without a key addresses become a
 // bare `host` or `ip`.
 func New(key []byte) *Mask {
+	mask := &Mask{addresses: newAddressMask(nil)}
+	mask.SetKey(key)
+
+	return mask
+}
+
+// SetKey replaces the device key; remembered servers and API domains stay.
+func (m *Mask) SetKey(key []byte) {
 	if len(key) == 0 {
 		key = nil
 	}
-
-	return &Mask{addresses: newAddressMask(key)}
+	m.addresses.mu.Lock()
+	m.addresses.key = key
+	m.addresses.mu.Unlock()
 }
 
 // SetAPIOrigins replaces the API domains that stay visible with subdomains.
@@ -50,9 +61,8 @@ func (m *Mask) RememberServers(text string) {
 	m.addresses.mu.Unlock()
 }
 
-// Apply masks text. Servers of configs inside it stay visible in it too.
+// Apply masks text.
 func (m *Mask) Apply(text string) string {
-	m.RememberServers(text)
 	masked := MaskSecrets(text)
 	if masked == maskFailed {
 		return masked

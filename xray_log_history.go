@@ -8,7 +8,9 @@ import (
 	"github.com/xtls/libxray/internal/loghistory"
 )
 
-const maxLogHistoryConfigBytes = 8192
+// The request carries every API mirror domain, so it may be larger than the
+// writer settings alone.
+const maxLogHistoryConfigBytes = 64 * 1024
 
 var xrayLogHistory loghistory.Manager
 

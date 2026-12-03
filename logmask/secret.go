@@ -37,6 +37,12 @@ var (
 	)
 )
 
+func init() {
+	for _, pattern := range []*regexp2.Regexp{secretField, uuidID, bearer, email, ipPattern, urlHost, hostPattern} {
+		pattern.MatchTimeout = matchTimeout
+	}
+}
+
 // A field name in quotes (escaped too) or bare, then `:` or `=`. Group 1 is
 // everything before the value, group 3 is the value.
 func fieldPattern(names, value string) *regexp2.Regexp {
@@ -74,8 +80,8 @@ func maskedValue(match regexp2.Match) string {
 func replace(pattern *regexp2.Regexp, text string, evaluator regexp2.MatchEvaluator) string {
 	result, err := pattern.ReplaceFunc(text, evaluator, -1, -1)
 	if err != nil {
-		// regexp2 fails only on a match timeout, and none is set. The raw text
-		// must not reach the history either way.
+		// regexp2 fails only on a match timeout. The raw text must not reach
+		// the history.
 		return maskFailed
 	}
 
