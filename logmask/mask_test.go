@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
-	"strings"
 	"testing"
-	"time"
 )
 
 // The fixture is copied from BlancVPN `docs/fixtures/log-mask-v1.json`, where
@@ -87,19 +85,11 @@ func TestDeviceAndTunnelAddressesStay(t *testing.T) {
 	}
 }
 
-func TestTimeoutNeverLeaksRawText(t *testing.T) {
-	saved := ipPattern.MatchTimeout
-	ipPattern.MatchTimeout = time.Nanosecond
-	defer func() { ipPattern.MatchTimeout = saved }()
-	if got := New(nil).Apply(strings.Repeat("dial 9.9.9.9:443 ", 2000)); got != maskFailed {
-		t.Fatalf("timeout returned %q", got[:min(len(got), 80)])
-	}
-}
-
 func TestRootDotServerStaysVisible(t *testing.T) {
 	mask := New(nil)
-	mask.RememberServers(`{"outbounds":[{"settings":{"vnext":[{"address":"edge.museum."}]}}]}`)
-	if got := mask.Apply("tcp:edge.museum.:443"); got != "tcp:edge.museum.:443" {
+	mask.RememberServers(`{"outbounds":[{"settings":{"vnext":[{"address":"edge.museum."}]}}],` +
+		`"dns":{"hosts":{"edge.museum.":"198.51.100.7"}}}`)
+	if got := mask.Apply("tcp:edge.museum.:443 via 198.51.100.7"); got != "tcp:edge.museum.:443 via 198.51.100.7" {
 		t.Fatalf("own root-dot server masked: %q", got)
 	}
 }

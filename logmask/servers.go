@@ -59,7 +59,8 @@ func xrayAddresses(object any) map[string]bool {
 	hosts := map[string]any{}
 	if raw, ok := dns["hosts"].(map[string]any); ok {
 		for host, value := range raw {
-			hosts[strings.ToLower(host)] = value
+			// Keys compare like outbound hosts: lowercase, without a root dot.
+			hosts[strings.TrimSuffix(strings.ToLower(host), ".")] = value
 		}
 	}
 	// A snapshot: resolving adds aliases to the same set.
