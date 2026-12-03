@@ -79,9 +79,10 @@ func maskedValue(match regexp2.Match) string {
 
 func replace(pattern *regexp2.Regexp, text string, evaluator regexp2.MatchEvaluator) string {
 	result, err := pattern.ReplaceFunc(text, evaluator, -1, -1)
-	if err != nil {
-		// regexp2 fails only on a match timeout. The raw text must not reach
-		// the history.
+	// A timeout on the first search is an error; after a match regexp2 returns
+	// an empty result instead. Replacements are never empty, so both mean the
+	// mask failed, and the raw text must not reach the history.
+	if err != nil || (result == "" && text != "") {
 		return maskFailed
 	}
 

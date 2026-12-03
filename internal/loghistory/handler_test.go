@@ -382,3 +382,21 @@ func TestSameActiveConfigurationIsIdempotentAndOldCoreCloseKeepsCurrentHistory(t
 		t.Fatalf("unexpected final state: %#v", state)
 	}
 }
+
+func TestOversizedEventKeepsItsTimeAndLevel(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.Policy.MaxPendingBytes = 512
+	sink := &blockedSink{entered: make(chan struct{}, 1), release: make(chan struct{})}
+	close(sink.release)
+	h := newHandler(cfg, sink, logmask.New(nil))
+	h.Handle(&commonlog.GeneralMessage{Severity: commonlog.Severity_Error, Content: strings.Repeat("x", 513)})
+	_ = h.Close()
+	if len(sink.records) != 1 {
+		t.Fatalf("records: %s", sink.records)
+	}
+	var record map[string]any
+	_ = json.Unmarshal(sink.records[0], &record)
+	if record["message"] != omittedEvent || record["level"] != "error" || record["kind"] != nil {
+		t.Fatalf("oversized event lost: %#v", record)
+	}
+}

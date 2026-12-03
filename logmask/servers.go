@@ -178,8 +178,8 @@ func collect(value any, addresses map[string]bool) {
 	}
 }
 
-// withoutPort strips the port of `host:443` and `[2001:db8::1]:443`. A bare
-// IPv6 has no port and stays as is.
+// withoutPort strips the port of `host:443` and `[2001:db8::1]:443` and the
+// root dot of a host. A bare IPv6 has no port and stays as is.
 func withoutPort(endpoint string) string {
 	address := strings.ToLower(endpoint)
 	if strings.HasPrefix(address, "[") {
@@ -190,8 +190,10 @@ func withoutPort(endpoint string) string {
 	}
 	colon := strings.Index(address, ":")
 	if colon > 0 && colon == strings.LastIndex(address, ":") {
-		return address[:colon]
+		address = address[:colon]
 	}
 
-	return address
+	// Xray logs a root-dot host as `edge.example.net.:443`, the mask compares
+	// the host without the dot.
+	return strings.TrimSuffix(address, ".")
 }
