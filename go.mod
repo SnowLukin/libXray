@@ -3,6 +3,7 @@ module github.com/xtls/libxray
 go 1.27.3
 
 require (
+	github.com/dlclark/regexp2 v1.12.0
 	github.com/metacubex/age v0.0.0-20260603010618-28d156b4ea78
 	github.com/stretchr/testify v1.12.1
 	github.com/xtls/xray-core v1.260327.1-0.20261031132019-a4a3dff5b20c
