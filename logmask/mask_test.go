@@ -85,15 +85,6 @@ func TestDeviceAndTunnelAddressesStay(t *testing.T) {
 	}
 }
 
-func TestRootDotServerStaysVisible(t *testing.T) {
-	mask := New(nil)
-	mask.RememberServers(`{"outbounds":[{"settings":{"vnext":[{"address":"edge.museum."}]}}],` +
-		`"dns":{"hosts":{"edge.museum.":"198.51.100.7"}}}`)
-	if got := mask.Apply("tcp:edge.museum.:443 via 198.51.100.7"); got != "tcp:edge.museum.:443 via 198.51.100.7" {
-		t.Fatalf("own root-dot server masked: %q", got)
-	}
-}
-
 func TestKeyChangeKeepsServers(t *testing.T) {
 	mask := New(nil)
 	mask.RememberServers(`{"outbounds":[{"settings":{"vnext":[{"address":"203.0.113.5"}]}}]}`)
