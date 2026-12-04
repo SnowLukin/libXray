@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "about": "Общая фикстура маски логов. Одна маска с ключом key и доменами API apiOrigins применяется к входам по порядку, серверы, узнанные из конфигов в прошлых случаях, остаются видимыми в следующих. Её гоняют реализации маски в Dart и Go.",
+  "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "apiOrigins": [
+    "https://api.example.com",
+    "https://203.0.113.10"
+  ],
+  "cases": [
+    {
+      "name": "конфиг Xray: секреты скрыты, серверы видны, SNI скрыт",
+      "input": "{\"dns\": {\"servers\": [{\"address\": \"1.1.1.1\"}]}, \"outbounds\": [{\"protocol\": \"vless\", \"settings\": {\"vnext\": [{\"address\": \"nl1.example.net\", \"port\": 443, \"users\": [{\"id\": \"00000000-0000-4000-8000-00000000c0de\", \"flow\": \"xtls-rprx-vision\"}]}]}, \"streamSettings\": {\"security\": \"reality\", \"realitySettings\": {\"serverName\": \"www.microsoft.com\", \"publicKey\": \"fake-reality-public-key\", \"shortId\": \"abcd\"}}}, {\"protocol\": \"vless\", \"settings\": {\"vnext\": [{\"address\": \"203.0.113.5\", \"port\": 8443, \"users\": [{\"id\": \"00000000-0000-4000-8000-00000000c0de\"}]}]}}]}",
+      "output": "{\"dns\": {\"servers\": [{\"address\": \"ip-d302c669\"}]}, \"outbounds\": [{\"protocol\": \"vless\", \"settings\": {\"vnext\": [{\"address\": \"nl1.example.net\", \"port\": 443, \"users\": [{\"id\": \"***\", \"flow\": \"xtls-rprx-vision\"}]}]}, \"streamSettings\": {\"security\": \"reality\", \"realitySettings\": {\"serverName\": \"host-07ab1ab0\", \"publicKey\": \"***\", \"shortId\": \"***\"}}}, {\"protocol\": \"vless\", \"settings\": {\"vnext\": [{\"address\": \"203.0.113.5\", \"port\": 8443, \"users\": [{\"id\": \"***\"}]}]}}]}"
+    },
+    {
+      "name": "sniffed domain в Xray",
+      "input": "[Info] [2817461] app/dispatcher: sniffed domain: www.youtube.com",
+      "output": "[Info] [2817461] app/dispatcher: sniffed domain: host-630f360e"
+    },
+    {
+      "name": "запрос и маршрут в Xray",
+      "input": "[Info] [2817461] proxy/socks: TCP Connect request to tcp:rare.zone:443 | app/dispatcher: default route for tcp:rare.zone:443",
+      "output": "[Info] [2817461] proxy/socks: TCP Connect request to tcp:host-bcaec91b:443 | app/dispatcher: default route for tcp:host-bcaec91b:443"
+    },
+    {
+      "name": "наш сервер в строке Xray виден",
+      "input": "[Info] [2817461] transport/internet/tcp: dialing TCP to tcp:nl1.example.net:443",
+      "output": "[Info] [2817461] transport/internet/tcp: dialing TCP to tcp:nl1.example.net:443"
+    },
+    {
+      "name": "DNS-ответ в Xray",
+      "input": "[Info] app/dns: UDP:8.8.8.8:53 got answer: rare.zone. TypeA -> [93.184.216.34] 12ms",
+      "output": "[Info] app/dns: UDP:ip-b93e88ac:53 got answer: host-bcaec91b. TypeA -> [ip-82f4b035] 12ms"
+    },
+    {
+      "name": "DNS-запрос в Xray",
+      "input": "[Info] app/dns: UDP:8.8.8.8:53 querying DNS for: rare.zone",
+      "output": "[Info] app/dns: UDP:ip-b93e88ac:53 querying DNS for: host-bcaec91b"
+    },
+    {
+      "name": "ошибка Xray с IP нашего сервера",
+      "input": "[Warning] [55] app/dispatcher: failed to dial dest tcp:203.0.113.5:443 > dial tcp 203.0.113.5:443: i/o timeout, then 198.51.100.7:443",
+      "output": "[Warning] [55] app/dispatcher: failed to dial dest tcp:203.0.113.5:443 > dial tcp 203.0.113.5:443: i/o timeout, then ip-7cc8548f:443"
+    },
+    {
+      "name": "IPv6 в двух записях получает одну метку",
+      "input": "to [2001:0db8:0:0:0:0:0:1]:443 and [2001:db8::1]:443",
+      "output": "to [ip-c1b0edb4]:443 and [ip-c1b0edb4]:443"
+    },
+    {
+      "name": "домены API, их поддомены и API по IP видны",
+      "input": "200 GET https://API.example.com/api/v1/space/users/me/ [req-1] cdn.api.example.com:443 https://203.0.113.10/health www.example.com:443",
+      "output": "200 GET https://API.example.com/api/v1/space/users/me/ [req-1] cdn.api.example.com:443 https://203.0.113.10/health host-e40bd069:443"
+    },
+    {
+      "name": "ответ API с конфигами в Dart-карте",
+      "input": "200 POST https://api.example.com/api/v1/space/vpn/conquest/connect/ | {data: {configs: [{config_id: b, vpn_config: {\"outbounds\":[{\"settings\":{\"vnext\":[{\"address\":\"de2.example.net\",\"port\":443}]}}]}}]}}",
+      "output": "200 POST https://api.example.com/api/v1/space/vpn/conquest/connect/ | {data: {configs: [{config_id: b, vpn_config: {\"outbounds\":[{\"settings\":{\"vnext\":[{\"address\":\"de2.example.net\",\"port\":443}]}}]}}]}}"
+    },
+    {
+      "name": "ответ API с отформатированным конфигом",
+      "input": "200 POST https://api.example.com/api/v1/space/vpn/conquest/connect/ | {data: {configs: [{config_id: c, vpn_config: {\n  \"outbounds\": [\n    {\n      \"settings\": {\n        \"vnext\": [\n          {\n            \"address\": \"fr1.example.net\",\n            \"port\": 443\n          }\n        ]\n      }\n    }\n  ]\n}}]}}",
+      "output": "200 POST https://api.example.com/api/v1/space/vpn/conquest/connect/ | {data: {configs: [{config_id: c, vpn_config: {\n  \"outbounds\": [\n    {\n      \"settings\": {\n        \"vnext\": [\n          {\n            \"address\": \"fr1.example.net\",\n            \"port\": 443\n          }\n        ]\n      }\n    }\n  ]\n}}]}}"
+    },
+    {
+      "name": "сервер из отформатированного конфига виден",
+      "input": "[Info] transport/internet/tcp: dialing TCP to tcp:fr1.example.net:443",
+      "output": "[Info] transport/internet/tcp: dialing TCP to tcp:fr1.example.net:443"
+    },
+    {
+      "name": "конфиг после предрезолва: IP сервера из dns.hosts",
+      "input": "{\"dns\": {\"hosts\": {\"nl1.example.net\": \"198.51.100.7\"}}, \"outbounds\": [{\"settings\": {\"vnext\": [{\"address\": \"nl1.example.net\", \"port\": 443}]}}]}",
+      "output": "{\"dns\": {\"hosts\": {\"nl1.example.net\": \"198.51.100.7\"}}, \"outbounds\": [{\"settings\": {\"vnext\": [{\"address\": \"nl1.example.net\", \"port\": 443}]}}]}"
+    },
+    {
+      "name": "IP нашего сервера после предрезолва виден",
+      "input": "[Info] transport/internet/tcp: dialing TCP to tcp:198.51.100.7:443",
+      "output": "[Info] transport/internet/tcp: dialing TCP to tcp:198.51.100.7:443"
+    },
+    {
+      "name": "конфиг с алиасами в dns.hosts",
+      "input": "{\"dns\": {\"hosts\": {\"de1.example.net\": [\"198.51.100.20\", \"edge.example.net\"], \"edge.example.net\": \"203.0.113.30\"}}, \"outbounds\": [{\"settings\": {\"vnext\": [{\"address\": \"de1.example.net\", \"port\": 443}]}}]}",
+      "output": "{\"dns\": {\"hosts\": {\"de1.example.net\": [\"ip-bce286f7\", \"edge.example.net\"], \"edge.example.net\": \"203.0.113.30\"}}, \"outbounds\": [{\"settings\": {\"vnext\": [{\"address\": \"de1.example.net\", \"port\": 443}]}}]}"
+    },
+    {
+      "name": "алиас и его IP видны, отброшенный IP скрыт",
+      "input": "[Info] dialing tcp:edge.example.net:443 via 203.0.113.30, not 198.51.100.20",
+      "output": "[Info] dialing tcp:edge.example.net:443 via 203.0.113.30, not ip-bce286f7"
+    },
+    {
+      "name": "домен с корневой точкой перед портом",
+      "input": "[Info] proxy/socks: TCP Connect request to tcp:site.museum.:443",
+      "output": "[Info] proxy/socks: TCP Connect request to tcp:host-1dd8db60.:443"
+    },
+    {
+      "name": "токен и Bearer в учётках OpenVPN",
+      "input": "{open_vpn: {config: Bearer vpn-bearer-token, token: vpn-token}}",
+      "output": "{open_vpn: {config: Bearer ***, token: ***}}"
+    },
+    {
+      "name": "сервер из ответа API виден в следующих строках",
+      "input": "[Info] transport/internet/tcp: dialing TCP to tcp:de2.example.net:443",
+      "output": "[Info] transport/internet/tcp: dialing TCP to tcp:de2.example.net:443"
+    },
+    {
+      "name": "конфиг AmneziaWG",
+      "input": "[Interface]\nPrivateKey = fake-private-key\nAddress = 10.8.0.2/32\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = fake-public-key\nPresharedKey = fake-psk\nEndpoint = 5.6.7.8:51820\nAllowedIPs = 0.0.0.0/0",
+      "output": "[Interface]\nPrivateKey = ***\nAddress = 10.8.0.2/32\nDNS = ip-d302c669\n\n[Peer]\nPublicKey = ***\nPresharedKey = ***\nEndpoint = 5.6.7.8:51820\nAllowedIPs = 0.0.0.0/0"
+    },
+    {
+      "name": "конфиг HEV",
+      "input": "socks5:\n  port: 10808\n  address: 127.0.0.1\n  username: 'socks-user'\n  password: 'socks-pass'",
+      "output": "socks5:\n  port: 10808\n  address: 127.0.0.1\n  username: '***'\n  password: '***'"
+    },
+    {
+      "name": "адреса устройства и туннеля видны",
+      "input": "listen 127.0.0.1:10808, tun 10.8.0.2 and 172.19.0.1, route 0.0.0.0/0 and ::/0, dns [::1]:53 fe80::1 fd00::5, lan 192.168.1.20, public 100.64.0.1",
+      "output": "listen 127.0.0.1:10808, tun 10.8.0.2 and 172.19.0.1, route 0.0.0.0/0 and ::/0, dns [::1]:53 fe80::1 fd00::5, lan 192.168.1.20, public ip-c853b032"
+    },
+    {
+      "name": "email",
+      "input": "verify code sent to user.name+tag@mail.example.com",
+      "output": "verify code sent to ***"
+    },
+    {
+      "name": "сырая запись JSONL с экранированным конфигом",
+      "input": "{\"v\":1,\"message\":\"config {\\\"id\\\":\\\"00000000-0000-4000-8000-00000000c0de\\\",\\\"password\\\":\\\"p\\\"}\"}",
+      "output": "{\"v\":1,\"message\":\"config {\\\"id\\\":\\\"***\\\",\\\"password\\\":\\\"***\\\"}\"}"
+    },
+    {
+      "name": "время, версии и стектрейс не трогаются",
+      "input": "2026-11-02T17:18:49.123Z app 1.11.0+268 at main (package:app/src/main.dart:42:7) run.sh",
+      "output": "2026-11-02T17:18:49.123Z app 1.11.0+268 at main (package:app/src/main.dart:42:7) run.sh"
+    }
+  ]
+}

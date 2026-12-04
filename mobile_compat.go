@@ -53,6 +53,7 @@ func RunXrayFromJSON(base64Text string) string {
 		os.Setenv(platform.AssetLocation, request.DatDir)
 		os.Setenv(platform.CertLocation, request.DatDir)
 	}
+	xrayLogHistory.RememberServers(request.ConfigJSON)
 	return encodeBase64CallResponse(nil, xray.RunXray(request.ConfigJSON))
 }
 
